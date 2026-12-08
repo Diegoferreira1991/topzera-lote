@@ -34,7 +34,7 @@ jobs:
           PRIVADO: ${{ inputs.privado }}
         run: |
           mkdir -p ~/.ssh "$RUNNER_TEMP/input"
-          printf '%s\n' "$ACERVO_KEY" > ~/.ssh/acervo && chmod 600 ~/.ssh/acervo
+          printf '%s\n' "$ACERVO_KEY" | tr -d '\r' > ~/.ssh/acervo && chmod 600 ~/.ssh/acervo   # Secret veio do Windows (CRLF)
           ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
           export GIT_SSH_COMMAND="ssh -i ~/.ssh/acervo -o IdentitiesOnly=yes"
           git clone -q --depth 1 -b pacote "git@github.com:$PRIVADO.git" "$RUNNER_TEMP/pacote"
