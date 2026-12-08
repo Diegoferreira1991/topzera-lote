@@ -1,0 +1,76 @@
+name: lote
+# Plano B do lote noturno (08/12/2026). Este repositorio e PUBLICO e so tem este roteiro e o lote_runner.py:
+# o codigo do motor, as musicas e o estado vem do repositorio PRIVADO (chave de leitura ACERVO_KEY);
+# as chaves das IAs vem do Secret TOPF_CONFIG; o resultado sai CRIPTOGRAFADO (senha LOTE_SENHA) e e apagado
+# pelo PC logo depois de baixar. Ninguem posta nada daqui: quem posta e o PC.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id: {description: 'id do lote', required: true}
+      versao: {description: 'impressao digital do codigo', required: true}
+      jobs: {description: 'robos, ex.: ["academy","bilionarios"]', required: true}
+      privado: {description: 'repositorio privado (dono/nome)', required: true}
+
+permissions:
+  contents: read
+
+jobs:
+  robo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(inputs.jobs) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '24'}
+      - name: baixar pacote privado
+        env:
+          ACERVO_KEY: ${{ secrets.ACERVO_KEY }}
+          PRIVADO: ${{ inputs.privado }}
+        run: |
+          mkdir -p ~/.ssh "$RUNNER_TEMP/input"
+          printf '%s\n' "$ACERVO_KEY" > ~/.ssh/acervo && chmod 600 ~/.ssh/acervo
+          ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/acervo -o IdentitiesOnly=yes"
+          git clone -q --depth 1 -b pacote "git@github.com:$PRIVADO.git" "$RUNNER_TEMP/pacote"
+          git clone -q --depth 1 -b acervo "git@github.com:$PRIVADO.git" "$RUNNER_TEMP/acervo"
+          cp "$RUNNER_TEMP"/pacote/*.zip "$RUNNER_TEMP/input/"
+          cat "$RUNNER_TEMP"/acervo/topf_assets.pacote.parte* > "$RUNNER_TEMP/input/topf_assets.pacote"
+          rm -rf "$RUNNER_TEMP/pacote" "$RUNNER_TEMP/acervo" ~/.ssh/acervo
+          ls -la "$RUNNER_TEMP/input"
+      - name: rodar o robo
+        env:
+          TOPF_CONFIG: ${{ secrets.TOPF_CONFIG }}
+          LOTE_RUN_ID: ${{ inputs.run_id }}
+          LOTE_VERSAO: ${{ inputs.versao }}
+          LOTE_SO: ${{ matrix.job }}
+          LOTE_SESSAO_H: '5.6'
+        run: |
+          export LOTE_W="$RUNNER_TEMP/w" LOTE_INPUT="$RUNNER_TEMP/input"
+          python -u lote_runner.py
+      - name: criptografar o resultado
+        if: always()
+        env:
+          LOTE_SENHA: ${{ secrets.LOTE_SENHA }}
+        run: |
+          pip install -q py7zr
+          python - <<'EOF'
+          import os, py7zr
+          w = os.path.join(os.environ['RUNNER_TEMP'], 'w')
+          os.makedirs(w, exist_ok=True)
+          with py7zr.SevenZipFile('saida.7z', 'w', password=os.environ['LOTE_SENHA'], header_encryption=True) as z:
+              z.writeall(w, 'w')
+          print('saida.7z', os.path.getsize('saida.7z') // 1_000_000, 'MB')
+          EOF
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: saida-${{ matrix.job }}
+          path: saida.7z
+          retention-days: 1
+          compression-level: 0
