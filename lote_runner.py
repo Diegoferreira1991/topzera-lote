@@ -215,12 +215,15 @@ for j in jobs:
     resumo.append({"id": j["id"], "canal": j.get("canal", ""), "status": status, "codigo": rc,
                    "pacotes": [os.path.basename(os.path.dirname(x)) for x in novos], "segundos": round(time.time() - t)})
     log("  ->", status, "| codigo", rc, "| pacotes", resumo[-1]["pacotes"], "|", resumo[-1]["segundos"], "s")
-    # mascara chaves no log do robo
-    caminho = W + "/logs/" + j["id"] + ".log"
-    txt_log = open(caminho, encoding="utf-8", errors="replace").read()
-    for v in SEGREDOS:
-        txt_log = txt_log.replace(v, "***")
-    open(caminho, "w", encoding="utf-8").write(txt_log)
+    # 08/12: o TopExplica escreve o detalhe (novo.py, miniatura, Reel) em videos/robo_diario.log - traz junto
+    if j["id"] == "topexplica" and os.path.exists(CODE + "/topexplica/videos/robo_diario.log"):
+        shutil.copy(CODE + "/topexplica/videos/robo_diario.log", W + "/logs/topexplica_detalhe.log")
+    # mascara chaves nos logs do robo
+    for caminho in glob.glob(W + "/logs/" + j["id"] + "*.log"):
+        txt_log = open(caminho, encoding="utf-8", errors="replace").read()
+        for v in SEGREDOS:
+            txt_log = txt_log.replace(v, "***")
+        open(caminho, "w", encoding="utf-8").write(txt_log)
 
 # estado depois (historicos e temas como o Kaggle deixou) - so para conferencia; quem decide e o PC
 with zipfile.ZipFile(W + "/estado_depois.zip", "w", zipfile.ZIP_DEFLATED) as z:
