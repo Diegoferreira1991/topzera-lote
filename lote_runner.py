@@ -102,6 +102,14 @@ if txt is None:
     log("CONFIG NAO ENCONTRADA - parando")
     sys.exit(1)
 dados = json.loads(txt)
+# 08/12/2026: a config do canal vem do PC a cada lote (config_sem_chaves.json no pacote de estado); do Secret
+# so as chaves. GitHub e Kaggle ficam sempre com a MESMA config (a do PC na hora do envio).
+if os.path.exists(CODE + "/config_sem_chaves.json"):
+    atual = json.load(open(CODE + "/config_sem_chaves.json", encoding="utf-8"))
+    atual["keys"] = dados.get("keys", {})
+    dados = atual
+    txt = json.dumps(dados, ensure_ascii=False)
+    log("config do canal: a do PC de hoje (chaves do Secret)")
 
 
 def coletar(o):
@@ -166,7 +174,7 @@ log("chromium do playwright:", sh("python -m playwright install chromium 2>&1 | 
 
 ENV = {**os.environ, "TOPFINANCAS_CONFIG_DIR": CFG, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
        "HF_WORKERS": "4", "HF_QUALITY": "delivery", "HF_LOW_MEMORY": "0", "FOTO3D": "1", "FOTO3D_MAX": "10",
-       "LOTE_SAIDA": W + "/lote"}
+       "LOTE_SAIDA": W + "/lote", "LOTE_LADO": "github" if NO_GITHUB else "kaggle"}
 MAPA = {"cv2": "opencv-python-headless", "PIL": "pillow", "googleapiclient": "google-api-python-client",
         "google_auth_oauthlib": "google-auth-oauthlib", "piper": "piper-tts", "yaml": "pyyaml", "bs4": "beautifulsoup4",
         "dotenv": "python-dotenv", "skimage": "scikit-image", "sklearn": "scikit-learn", "edge_tts": "edge-tts"}
