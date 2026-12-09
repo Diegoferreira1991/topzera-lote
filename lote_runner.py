@@ -154,6 +154,32 @@ sh(SUDO + "mkdir -p " + d)
 for a, b in FONTES_WIN:
     sh(SUDO + "cp '" + (a if a.startswith("/") else lib + a) + "' " + d + "/" + b)
 sh(SUDO + "fc-cache -f")
+
+# 09/12/2026 (Diego: "GitHub e Kaggle IDENTICOS, para produzir exatamente videos iguais do mesmo nivel"):
+# ferramentas com VERSAO FIXA, as mesmas do PC (onde os testes sao feitos), baixadas igual nos 2 lados.
+# Antes: cada maquina usava o Node/ffmpeg/bibliotecas que tinha (Kaggle != GitHub). Mudou no PC? muda AQUI.
+NODE_V, FFMPEG_V, TORCH_V = "24.19.0", "8.1", "2.5.1"
+PINS = ["pillow==12.1.1", "numpy==2.3.5", "opencv-python-headless==4.11.0.86", "requests==2.32.5", "playwright==1.58.0",
+        "rembg==2.0.85", "onnxruntime==1.31.0", "transformers==4.45.0", "edge-tts==7.3.0", "flask==3.1.2",
+        "google-api-python-client==2.193.0", "google-auth==2.63.1", "google-auth-oauthlib==1.3.0", "psutil==7.2.2",
+        "scikit-image==0.26.0", "scipy==1.17.1", "beautifulsoup4==4.14.3", "pyyaml==6.0.3", "python-dotenv==1.2.1",
+        "imageio==2.37.3", "matplotlib==3.11.2"]
+FER = "/tmp/ferramentas"
+os.makedirs(FER, exist_ok=True)
+log("node fixo:", sh(f"curl -sL https://nodejs.org/dist/v{NODE_V}/node-v{NODE_V}-linux-x64.tar.xz | tar -xJ -C {FER} && echo ok", 900))
+log("ffmpeg fixo:", sh(f"curl -sL https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n{FFMPEG_V}-latest-linux64-gpl-{FFMPEG_V}.tar.xz"
+                       f" | tar -xJ -C {FER} && echo ok", 900))
+os.environ["PATH"] = (f"{FER}/node-v{NODE_V}-linux-x64/bin:{FER}/ffmpeg-n{FFMPEG_V}-latest-linux64-gpl-{FFMPEG_V}/bin:"
+                      + os.environ.get("PATH", ""))
+log("pip torch fixo:", sh(f"pip install -q torch=={TORCH_V} --index-url https://download.pytorch.org/whl/cpu 2>&1 | tail -1", 1800))
+_out = sh("pip install -q " + " ".join(PINS) + " 2>&1 | tail -3", 1800)
+if "ERROR" in _out:   # uma versao nao existe para este Python: instala uma a uma e a ficha mostra a diferenca
+    log("pip fixo com erro, instalando uma a uma:", _out[-300:])
+    for _p in PINS:
+        if "ERROR" in sh("pip install -q " + _p + " 2>&1 | tail -1", 900):
+            log("  VERSAO FIXA INDISPONIVEL:", _p, "->", sh("pip install -q " + _p.split("==")[0] + " 2>&1 | tail -1", 900) or "instalada a atual")
+else:
+    log("pip fixo: ok")
 t = time.time()
 log("npm ci:", sh("npm ci --no-audit --no-fund 2>&1 | tail -2", 900, CODE), "|", round(time.time() - t), "s")
 log("hyperframes:", os.path.exists(CODE + "/node_modules/.bin/hyperframes"))
@@ -165,11 +191,7 @@ sh(SUDO + "apt-get update -qq 2>&1 | tail -1", 300)
 if "E: " in sh(SUDO + "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq " + APT + " 2>&1 | tail -3", 900):
     for pkg in APT.split():
         sh(SUDO + "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq " + pkg, 300)
-if NO_GITHUB:   # o Kaggle ja vem com isso; a maquina do GitHub nao (torch so CPU: bem menor)
-    log("pip torch cpu:", sh("pip install -q torch --index-url https://download.pytorch.org/whl/cpu 2>&1 | tail -1", 1200))
-    log("pip base:", sh("pip install -q pillow numpy requests edge-tts flask google-api-python-client google-auth "
-                        "google-auth-oauthlib psutil opencv-python-headless transformers rembg onnxruntime 2>&1 | tail -1", 1200))
-log("pip playwright:", sh("pip install -q playwright 2>&1 | tail -1", 600))
+# (09/12/2026: torch, pillow, numpy, playwright... agora com versao fixa nos 2 lados - ver PINS acima)
 log("chromium do playwright:", sh("python -m playwright install chromium 2>&1 | tail -1", 900) or "ok")
 
 ENV = {**os.environ, "TOPFINANCAS_CONFIG_DIR": CFG, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
@@ -192,6 +214,26 @@ for cwd, imp in ((".", "import app, config_usuario, lote, foto3d, enquadrar, fig
         mod = m.group(1).split(".")[0]
         log("instalando", MAPA.get(mod, mod.replace("_", "-")), sh("pip install -q " + MAPA.get(mod, mod.replace("_", "-")) + " 2>&1 | tail -1", 600))
 log("== AMBIENTE PRONTO em", round(time.time() - T0), "s ==")
+
+# 09/12/2026: FICHA DO AMBIENTE - o que esta maquina usou de fato. O PC compara a do GitHub com a do Kaggle a cada
+# lote (sincronizar.py) e avisa qualquer diferenca: os 2 lados tem que fazer o MESMO video, do mesmo nivel.
+import hashlib, importlib.metadata as _md
+_ficha = {"lado": "github" if NO_GITHUB else "kaggle", "python": sys.version.split()[0],
+          "node": sh("node --version"), "ffmpeg": sh("ffmpeg -version | head -1").split(" Copyright")[0],
+          "hyperframes": sh("node -e \"console.log(require('./node_modules/hyperframes/package.json').version)\"", 60, CODE),
+          "chromium": sh("python -c \"from playwright.sync_api import sync_playwright as s; p=s().start(); b=p.chromium.launch(); "
+                         "print(b.version); b.close(); p.stop()\" 2>&1 | tail -1", 180),
+          "pacotes": {}, "fontes": {}}
+for _p in ["torch"] + [x.split("==")[0] for x in PINS]:
+    try:
+        _ficha["pacotes"][_p] = _md.version(_p).split("+")[0]
+    except Exception:
+        _ficha["pacotes"][_p] = "-"
+for _f in sorted(glob.glob(CODE + "/fontes/*")) + ["/usr/share/fonts/truetype/arialcompat/" + b for _, b in FONTES_WIN]:
+    if os.path.isfile(_f):
+        _ficha["fontes"][os.path.basename(_f)] = hashlib.md5(open(_f, "rb").read()).hexdigest()[:10]
+json.dump(_ficha, open(W + "/ambiente.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+log("FICHA DO AMBIENTE:", json.dumps({k: v for k, v in _ficha.items() if k != "fontes"}, ensure_ascii=False))
 
 # ---------------------------------------------------------------- 4. os robos, um depois do outro
 resumo = []

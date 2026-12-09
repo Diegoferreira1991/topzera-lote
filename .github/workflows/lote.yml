@@ -25,9 +25,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: {python-version: '3.12'}
+        with: {python-version: '3.13'}   # 09/12/2026: igual ao Kaggle (imagem com Python 3.13)
       - uses: actions/setup-node@v4
-        with: {node-version: '24'}
+        with: {node-version: '24.19.0'}   # 09/12/2026: a mesma do PC e do Kaggle (o lote ainda baixa a fixa)
       - name: baixar pacote privado
         env:
           ACERVO_KEY: ${{ secrets.ACERVO_KEY }}
