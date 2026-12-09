@@ -219,10 +219,11 @@ log("== AMBIENTE PRONTO em", round(time.time() - T0), "s ==")
 # lote (sincronizar.py) e avisa qualquer diferenca: os 2 lados tem que fazer o MESMO video, do mesmo nivel.
 import hashlib, importlib.metadata as _md
 _ficha = {"lado": "github" if NO_GITHUB else "kaggle", "python": sys.version.split()[0],
+          "sistema": sh(". /etc/os-release && echo $PRETTY_NAME"),
           "node": sh("node --version"), "ffmpeg": sh("ffmpeg -version | head -1").split(" Copyright")[0],
           "hyperframes": sh("node -e \"console.log(require('./node_modules/hyperframes/package.json').version)\"", 60, CODE),
           "chromium": sh("python -c \"from playwright.sync_api import sync_playwright as s; p=s().start(); b=p.chromium.launch(); "
-                         "print(b.version); b.close(); p.stop()\" 2>&1 | tail -1", 180),
+                         "print('CHROMIUM='+b.version); b.close(); p.stop()\" 2>&1 | grep -o 'CHROMIUM=.*' | cut -d= -f2", 180) or 'NAO INSTALOU',
           "pacotes": {}, "fontes": {}}
 for _p in ["torch"] + [x.split("==")[0] for x in PINS]:
     try:

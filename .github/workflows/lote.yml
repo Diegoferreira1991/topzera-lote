@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   robo:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # 09/12/2026: fixo (o latest virou 26.04 e o navegador do Playwright 1.58 nao instala la)
     timeout-minutes: 345
     strategy:
       fail-fast: false
