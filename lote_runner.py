@@ -200,8 +200,7 @@ ENV = {**os.environ, "TOPFINANCAS_CONFIG_DIR": CFG, "PYTHONUTF8": "1", "PYTHONIO
 MAPA = {"cv2": "opencv-python-headless", "PIL": "pillow", "googleapiclient": "google-api-python-client",
         "google_auth_oauthlib": "google-auth-oauthlib", "piper": "piper-tts", "yaml": "pyyaml", "bs4": "beautifulsoup4",
         "dotenv": "python-dotenv", "skimage": "scikit-image", "sklearn": "scikit-learn", "edge_tts": "edge-tts"}
-for cwd, imp in ((".", "import app, config_usuario, lote, foto3d, enquadrar, figurinhas"), ("academy", "import app"),
-                 ("topexplica", "import novo")):
+for cwd, imp in ((".", "import app, config_usuario, lote, foto3d, enquadrar, figurinhas"), ("academy", "import app")):
     for _ in range(12):
         out = sh(f"python -c '{imp}' 2>&1 | tail -12 && echo IMPORT_OK", 240, os.path.join(CODE, cwd), {**ENV, "LOTE_SAIDA": "/tmp/lote_import"})
         if "IMPORT_OK" in out and "Error" not in out:
