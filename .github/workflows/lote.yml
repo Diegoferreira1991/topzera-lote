@@ -72,5 +72,5 @@ jobs:
         with:
           name: saida-${{ matrix.job }}
           path: saida.7z
-          retention-days: 1
+          retention-days: 3
           compression-level: 0
