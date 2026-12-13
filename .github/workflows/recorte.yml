@@ -19,16 +19,21 @@ jobs:
           pip install -q "rembg[cpu]" pillow requests
           mkdir -p saida
           python - <<'EOF'
-          import io, os, requests
+          import io, os, time, requests
           from urllib.parse import quote
           from PIL import Image
           from rembg import new_session, remove
           s = new_session('u2net_human_seg')
           for i, a in enumerate(os.environ['ARQUIVOS'].split('|')):
+              time.sleep(8 if i else 0)   # a Wikimedia limita pedidos seguidos (429)
               r = requests.get('https://commons.wikimedia.org/wiki/Special:FilePath/' + quote(a.strip()) + '?width=1280',
                                headers={'User-Agent': 'teste-recorte/1.0'}, timeout=60)
               print(a, r.status_code, len(r.content))
-              r.raise_for_status()
+              if r.status_code == 429:
+                  espera = r.headers.get('Retry-After', '')
+                  time.sleep(min(int(espera) if espera.isdigit() else 60, 120))
+              if not r.ok:
+                  continue
               remove(Image.open(io.BytesIO(r.content)).convert('RGB'), session=s).save(f'saida/{i}.png')
           EOF
       - uses: actions/upload-artifact@v4
