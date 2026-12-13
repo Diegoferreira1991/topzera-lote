@@ -1,0 +1,57 @@
+name: conferir
+# 13/12/2026: gera as folhas de conferencia de um lote antigo, sem baixar o video no PC. Tudo sai criptografado.
+on:
+  workflow_dispatch:
+    inputs:
+      execucao: {description: 'id da execucao do lote', required: true}
+      job: {description: 'motor', required: true}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  folhas:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - name: baixar o resultado
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXECUCAO: ${{ inputs.execucao }}
+          JOB: ${{ inputs.job }}
+        run: gh run download "$EXECUCAO" -R "$GITHUB_REPOSITORY" -n "saida-$JOB" -D entrada
+      - name: folhas
+        env:
+          LOTE_SENHA: ${{ secrets.LOTE_SENHA }}
+        run: |
+          pip install -q py7zr
+          which ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+          python - <<'EOF'
+          import glob, os, shutil, subprocess, py7zr
+          s = os.environ['LOTE_SENHA']
+          with py7zr.SevenZipFile('entrada/saida.7z', 'r', password=s) as z:
+              z.extractall('x')
+          os.makedirs('conf', exist_ok=True)
+          for man in glob.glob('x/w/lote/*/manifesto.json'):
+              pasta, motor = os.path.dirname(man), os.path.basename(os.path.dirname(man))
+              shutil.copy(man, f'conf/{motor}_manifesto.json')
+              for im in glob.glob(pasta + '/*.jpg'):
+                  shutil.copy(im, f'conf/{motor}_{os.path.basename(im)}')
+              for v in glob.glob(pasta + '/*.mp4'):
+                  nome = f'conf/{motor}_{os.path.basename(v)[:-4]}'
+                  grade = 'scale=336:-1,tile=6x8' if 'horizontal' in v else 'scale=220:-1,tile=10x4'
+                  subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', v, '-vf', 'fps=1,' + grade, '-q:v', '3', nome + '_%02d.jpg'])
+                  r = subprocess.run(['ffmpeg', '-hide_banner', '-nostats', '-i', v, '-af', 'volumedetect,silencedetect=n=-45dB:d=1.5', '-vn', '-f', 'null', '-'], capture_output=True, text=True)
+                  open(nome + '_som.txt', 'w').write('\n'.join(l for l in r.stderr.splitlines() if 'volume' in l or 'Duration' in l or 'silence' in l))
+          for lg in glob.glob('x/w/logs/*.log'):
+              shutil.copy(lg, 'conf')
+          with py7zr.SevenZipFile('conferencia.7z', 'w', password=s, header_encryption=True) as z:
+              z.writeall('conf', 'conf')
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: conferencia-${{ inputs.job }}
+          path: conferencia.7z
+          retention-days: 3
+          compression-level: 0
