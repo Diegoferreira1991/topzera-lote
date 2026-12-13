@@ -51,7 +51,7 @@ jobs:
           LOTE_SO: ${{ matrix.job }}
           LOTE_SESSAO_H: '5.6'
         run: |
-          export LOTE_W="$RUNNER_TEMP/w" LOTE_INPUT="$RUNNER_TEMP/input"
+          export LOTE_W="$RUNNER_TEMP/w" LOTE_INPUT="$RUNNER_TEMP/input" LOTE_CONF="$RUNNER_TEMP/conf"
           python -u lote_runner.py
       - name: criptografar o resultado
         if: always()
@@ -65,6 +65,10 @@ jobs:
           os.makedirs(w, exist_ok=True)
           with py7zr.SevenZipFile('saida.7z', 'w', password=os.environ['LOTE_SENHA'], header_encryption=True) as z:
               z.writeall(w, 'w')
+          conf = os.path.join(os.environ['RUNNER_TEMP'], 'conf')
+          os.makedirs(conf, exist_ok=True)
+          with py7zr.SevenZipFile('conferencia.7z', 'w', password=os.environ['LOTE_SENHA'], header_encryption=True) as z:
+              z.writeall(conf, 'conf')
           print('saida.7z', os.path.getsize('saida.7z') // 1_000_000, 'MB')
           EOF
       - uses: actions/upload-artifact@v4
@@ -72,5 +76,12 @@ jobs:
         with:
           name: saida-${{ matrix.job }}
           path: saida.7z
+          retention-days: 3
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: conferencia-${{ matrix.job }}
+          path: conferencia.7z
           retention-days: 3
           compression-level: 0

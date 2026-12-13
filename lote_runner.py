@@ -272,6 +272,23 @@ with zipfile.ZipFile(W + "/estado_depois.zip", "w", zipfile.ZIP_DEFLATED) as z:
     for rel in json.load(open(CODE + "/estado_arquivos.json", encoding="utf-8")):
         if os.path.exists(os.path.join(CODE, rel)):
             z.write(os.path.join(CODE, rel), rel)
+# 13/12/2026 (Diego: "tudo no github"): folhas para ASSISTIR o video (1 quadro por segundo) saem prontas daqui, num pacote pequeno a parte
+CONF = os.environ.get("LOTE_CONF")
+if CONF:
+    os.makedirs(CONF, exist_ok=True)
+    for man in glob.glob(W + "/lote/*/manifesto.json"):
+        pasta, motor = os.path.dirname(man), os.path.basename(os.path.dirname(man))
+        shutil.copy(man, f"{CONF}/{motor}_manifesto.json")
+        for im in glob.glob(pasta + "/*.jpg"):
+            shutil.copy(im, f"{CONF}/{motor}_{os.path.basename(im)}")
+        for v in glob.glob(pasta + "/*.mp4"):
+            nome = f"{CONF}/{motor}_{os.path.basename(v)[:-4]}"
+            grade = "scale=336:-1,tile=6x8" if "horizontal" in v else "scale=220:-1,tile=10x4"
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", v, "-vf", "fps=1," + grade, "-q:v", "3", nome + "_%02d.jpg"])
+            r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", v, "-af", "volumedetect,silencedetect=n=-45dB:d=1.5", "-vn", "-f", "null", "-"], capture_output=True, text=True)
+            open(nome + "_som.txt", "w").write("\n".join(x for x in r.stderr.splitlines() if "volume" in x or "Duration" in x or "silence" in x))
+    for lg in glob.glob(W + "/logs/*.log"):
+        shutil.copy(lg, CONF)
 json.dump({"run_id": RUN_ID, "jobs": resumo, "segundos": round(time.time() - T0)}, open(W + "/resumo.json", "w", encoding="utf-8"),
           ensure_ascii=False, indent=1)
 log("== LOTE TERMINADO em", round(time.time() - T0), "s ==", [(r["id"], r["status"]) for r in resumo])
