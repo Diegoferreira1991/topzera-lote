@@ -1,0 +1,35 @@
+name: recorte
+# 13/12/2026: recorta fotos livres do Wikimedia Commons para testar a miniatura sem usar o PC. Nao usa nenhuma chave.
+on:
+  workflow_dispatch:
+    inputs:
+      arquivos: {description: 'nomes no Commons separados por |', required: true}
+permissions:
+  contents: read
+jobs:
+  recorte:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - env:
+          ARQUIVOS: ${{ inputs.arquivos }}
+        run: |
+          pip install -q "rembg[cpu]" pillow requests
+          mkdir -p saida
+          python - <<'EOF'
+          import io, os, requests
+          from urllib.parse import quote
+          from PIL import Image
+          from rembg import new_session, remove
+          s = new_session('u2net_human_seg')
+          for i, a in enumerate(os.environ['ARQUIVOS'].split('|')):
+              r = requests.get('https://commons.wikimedia.org/wiki/Special:FilePath/' + quote(a.strip()) + '?width=1280',
+                               headers={'User-Agent': 'teste-recorte/1.0'}, timeout=60)
+              print(a, r.status_code, len(r.content))
+              r.raise_for_status()
+              remove(Image.open(io.BytesIO(r.content)).convert('RGB'), session=s).save(f'saida/{i}.png')
+          EOF
+      - uses: actions/upload-artifact@v4
+        with: {name: recortes, path: saida, retention-days: 3}
