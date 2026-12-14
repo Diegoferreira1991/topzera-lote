@@ -6,6 +6,7 @@ on:
       arquivos: {description: 'nomes no Commons separados por |', required: true}
 permissions:
   contents: read
+concurrency: {group: recorte, cancel-in-progress: false}   # 2 execucoes juntas dobram os pedidos (429)
 jobs:
   recorte:
     runs-on: ubuntu-24.04
@@ -13,28 +14,52 @@ jobs:
     steps:
       - uses: actions/setup-python@v5
         with: {python-version: '3.13'}
+      - uses: actions/cache/restore@v4   # fotos ja recortadas antes nao sao baixadas de novo
+        with: {path: cache, key: 'recorte-${{ github.run_id }}', restore-keys: 'recorte-'}
       - env:
           ARQUIVOS: ${{ inputs.arquivos }}
         run: |
           pip install -q "rembg[cpu]" pillow requests
-          mkdir -p saida
+          mkdir -p saida cache
           python - <<'EOF'
-          import io, os, time, requests
+          import hashlib, io, os, shutil, sys, time, requests
           from urllib.parse import quote
           from PIL import Image
           from rembg import new_session, remove
           s = new_session('u2net_human_seg')
+          ua = {'User-Agent': 'topzera-lote-recorte/1.1 (https://github.com/Diegoferreira1991/topzera-lote) python-requests'}
+          falhas, pedidos = [], 0
           for i, a in enumerate(os.environ['ARQUIVOS'].split('|')):
-              time.sleep(8 if i else 0)   # a Wikimedia limita pedidos seguidos (429)
-              r = requests.get('https://commons.wikimedia.org/wiki/Special:FilePath/' + quote(a.strip()) + '?width=1280',
-                               headers={'User-Agent': 'teste-recorte/1.0'}, timeout=60)
-              print(a, r.status_code, len(r.content))
-              if r.status_code == 429:
-                  espera = r.headers.get('Retry-After', '')
-                  time.sleep(min(int(espera) if espera.isdigit() else 60, 120))
-              if not r.ok:
-                  continue
-              remove(Image.open(io.BytesIO(r.content)).convert('RGB'), session=s).save(f'saida/{i}.png')
+              a = a.strip()
+              c = 'cache/' + hashlib.sha1(a.encode()).hexdigest() + '.png'
+              if not os.path.exists(c):
+                  r = None
+                  for t in range(6):   # tenta de novo com espera crescente: 15, 30, 60, 120 s ou o Retry-After
+                      time.sleep(8 if pedidos else 0)   # a Wikimedia limita pedidos seguidos (429)
+                      pedidos += 1
+                      try:
+                          r = requests.get('https://commons.wikimedia.org/wiki/Special:FilePath/' + quote(a) + '?width=1280',
+                                           headers=ua, timeout=60)
+                          print(a, r.status_code, len(r.content))
+                          if r.status_code not in (429, 500, 502, 503, 504):
+                              break
+                          espera = r.headers.get('Retry-After', '')
+                      except requests.RequestException as e:
+                          print(a, 'erro', e)
+                          espera = ''
+                      if t < 5:
+                          time.sleep(min(int(espera) if espera.isdigit() else 15 * 2 ** t, 120))
+                  if r is None or not r.ok:
+                      falhas.append(a)
+                      continue
+                  remove(Image.open(io.BytesIO(r.content)).convert('RGB'), session=s).save(c)
+              shutil.copy(c, f'saida/{i}.png')
+          if falhas:
+              sys.exit('Nao recortadas: ' + ' | '.join(falhas))
           EOF
-      - uses: actions/upload-artifact@v4
+      - if: always()
+        uses: actions/upload-artifact@v4
         with: {name: recortes, path: saida, retention-days: 3}
+      - if: always()
+        uses: actions/cache/save@v4
+        with: {path: cache, key: 'recorte-${{ github.run_id }}'}
