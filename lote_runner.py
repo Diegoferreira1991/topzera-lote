@@ -237,6 +237,27 @@ log("FICHA DO AMBIENTE:", json.dumps({k: v for k, v in _ficha.items() if k != "f
 
 # ---------------------------------------------------------------- 4. os robos, um depois do outro
 resumo = []
+TENTATIVAS = 3                # 18/12/2026 (Diego): falhou? tenta de novo AQUI, com o roteiro e a voz que ja ficaram bons. Antes o dia era perdido
+TEMPO_MIN = 40 * 60           # menos que isso nao da para montar de novo
+
+
+def fora_do_texto(reg):
+    """Motivo da falha nao foi o texto nem a voz? So entao vale reaproveitar os dois."""
+    ult = [l for l in reg.splitlines() if re.search(r"parado antes de montar|Exception|Error\b|Parado|TRAVA|ERRO ao gerar", l)][-3:]
+    return not re.search(r"narra[cç][aã]o|\bvoz\b|legenda|sem fala|roteiro|pouc[ao]s palavras|com so \d+ palavras|texto da narra", " ".join(ult), re.I)
+
+
+def guardar_estado():
+    """Historicos como chegaram do PC: a tentativa que falhou nao pode marcar o tema como usado."""
+    return {rel: open(os.path.join(CODE, rel), "rb").read() for rel in json.load(open(CODE + "/estado_arquivos.json", encoding="utf-8"))
+            if os.path.isfile(os.path.join(CODE, rel))}
+
+
+def devolver_estado(guardado):
+    for rel, dados_ in guardado.items():
+        open(os.path.join(CODE, rel), "wb").write(dados_)
+
+
 for j in jobs:
     if time.time() - T0 > SESSAO_S - j.get("timeout", 7200):
         resumo.append({"id": j["id"], "status": "pulado", "motivo": "sem tempo na sessao"})
@@ -245,16 +266,39 @@ for j in jobs:
     log("== ROBO", j["id"], "==", j.get("canal", ""))
     t = time.time()
     antes = set(glob.glob(W + "/lote/*/manifesto.json"))
-    with open(W + "/logs/" + j["id"] + ".log", "w", encoding="utf-8") as f:
-        try:
-            p = subprocess.run([sys.executable, "-u"] + j["cmd"], cwd=os.path.join(CODE, j.get("cwd", ".")), env=ENV,
-                               stdout=f, stderr=subprocess.STDOUT, timeout=j.get("timeout", 7200))
-            rc = p.returncode
-        except subprocess.TimeoutExpired:
-            rc = "tempo esgotado"
-    novos = sorted(set(glob.glob(W + "/lote/*/manifesto.json")) - antes)
+    arq_log, etapas_dir, estado0, vez = W + "/logs/" + j["id"] + ".log", "/tmp/etapas_" + j["id"], guardar_estado(), 0
+    shutil.rmtree(etapas_dir, ignore_errors=True)
+    open(arq_log, "w").close()
+    while True:
+        vez += 1
+        sobra = SESSAO_S - (time.time() - T0)
+        ini_log = os.path.getsize(arq_log)
+        with open(arq_log, "a", encoding="utf-8") as f:
+            f.write(f"==== tentativa {vez} de {TENTATIVAS} ====\n")
+            f.flush()
+            try:
+                p = subprocess.run([sys.executable, "-u"] + j["cmd"], cwd=os.path.join(CODE, j.get("cwd", ".")),
+                                   env={**ENV, "ETAPAS_DIR": etapas_dir, "LOTE_SEMENTE": RUN_ID + j["id"], "ULTIMA_TENTATIVA": "1" if vez == TENTATIVAS else "0"},
+                                   stdout=f, stderr=subprocess.STDOUT, timeout=min(j.get("timeout", 7200), max(600, sobra)))
+                rc = p.returncode
+            except subprocess.TimeoutExpired:
+                rc = "tempo esgotado"
+        novos = sorted(set(glob.glob(W + "/lote/*/manifesto.json")) - antes)
+        # rc 0 sem video = o robo decidiu nao fazer (sem pedido, sem tema); tempo esgotado nao melhora repetindo
+        if novos or rc == 0 or rc == "tempo esgotado" or vez >= TENTATIVAS or SESSAO_S - (time.time() - T0) < TEMPO_MIN:
+            break
+        with open(arq_log, encoding="utf-8", errors="replace") as f:
+            f.seek(ini_log)
+            reg = f.read()
+        guarda = bool(glob.glob(etapas_dir + "/voz_*.mp3")) and fora_do_texto(reg)
+        if not guarda:
+            shutil.rmtree(etapas_dir, ignore_errors=True)
+        devolver_estado(estado0)
+        log("  tentativa", vez, "falhou; tento de novo", "com o roteiro e a voz ja aprovados" if guarda else "com texto novo")
+        time.sleep(30)
     status = "ok" if novos else "falhou"
-    resumo.append({"id": j["id"], "canal": j.get("canal", ""), "status": status, "codigo": rc,
+    anotados = [l.split("[ANOTADO]", 1)[1].strip()[:220] for l in open(arq_log, encoding="utf-8", errors="replace") if "[ANOTADO]" in l]
+    resumo.append({"id": j["id"], "canal": j.get("canal", ""), "status": status, "codigo": rc, "tentativas": vez, "anotados": anotados[-12:],
                    "pacotes": [os.path.basename(os.path.dirname(x)) for x in novos], "segundos": round(time.time() - t)})
     log("  ->", status, "| codigo", rc, "| pacotes", resumo[-1]["pacotes"], "|", resumo[-1]["segundos"], "s")
     # 08/12: o TopExplica escreve o detalhe (novo.py, miniatura, Reel) em videos/robo_diario.log - traz junto
