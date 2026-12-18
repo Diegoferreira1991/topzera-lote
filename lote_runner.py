@@ -258,6 +258,18 @@ def devolver_estado(guardado):
         open(os.path.join(CODE, rel), "wb").write(dados_)
 
 
+def assistir(manifestos, arq_log):
+    """18/12/2026: revisor_final.py assiste ao video pronto. True = defeito grave. Se o revisor quebrar, o video segue."""
+    grave = False
+    for x in manifestos:
+        with open(arq_log, "a", encoding="utf-8") as f:
+            try:
+                grave |= subprocess.run([sys.executable, "-u", "revisor_final.py", os.path.dirname(x)], cwd=CODE, env=ENV, stdout=f, stderr=subprocess.STDOUT, timeout=1200).returncode == 3
+            except Exception as e:
+                f.write(f"[ANOTADO] o revisor final nao rodou ({type(e).__name__})\n")
+    return grave
+
+
 for j in jobs:
     if time.time() - T0 > SESSAO_S - j.get("timeout", 7200):
         resumo.append({"id": j["id"], "status": "pulado", "motivo": "sem tempo na sessao"})
@@ -284,6 +296,12 @@ for j in jobs:
             except subprocess.TimeoutExpired:
                 rc = "tempo esgotado"
         novos = sorted(set(glob.glob(W + "/lote/*/manifesto.json")) - antes)
+        if novos and assistir(novos, arq_log) and vez < TENTATIVAS and SESSAO_S - (time.time() - T0) >= TEMPO_MIN:
+            for x in novos:   # defeito grave confirmado: monta de novo com o mesmo texto e a mesma voz
+                shutil.rmtree(os.path.dirname(x), ignore_errors=True)
+            devolver_estado(estado0)
+            log("  tentativa", vez, ": o revisor final achou defeito grave; monto de novo")
+            continue
         # rc 0 sem video = o robo decidiu nao fazer (sem pedido, sem tema); tempo esgotado nao melhora repetindo
         if novos or rc == 0 or rc == "tempo esgotado" or vez >= TENTATIVAS or SESSAO_S - (time.time() - T0) < TEMPO_MIN:
             break
