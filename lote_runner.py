@@ -296,7 +296,8 @@ for j in jobs:
             except subprocess.TimeoutExpired:
                 rc = "tempo esgotado"
         novos = sorted(set(glob.glob(W + "/lote/*/manifesto.json")) - antes)
-        if novos and assistir(novos, arq_log) and vez < TENTATIVAS and SESSAO_S - (time.time() - T0) >= TEMPO_MIN:
+        # 25/12/2026: o Top Space monta sempre igual (plano pronto do PC): remontar so gastava 25 min por vez. O revisor ainda anota.
+        if novos and assistir(novos, arq_log) and not j.get("sem_remontar") and vez < TENTATIVAS and SESSAO_S - (time.time() - T0) >= TEMPO_MIN:
             for x in novos:   # defeito grave confirmado: monta de novo com o mesmo texto e a mesma voz
                 shutil.rmtree(os.path.dirname(x), ignore_errors=True)
             devolver_estado(estado0)
