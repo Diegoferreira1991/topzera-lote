@@ -264,7 +264,10 @@ def assistir(manifestos, arq_log):
     for x in manifestos:
         with open(arq_log, "a", encoding="utf-8") as f:
             try:
-                grave |= subprocess.run([sys.executable, "-u", "revisor_final.py", os.path.dirname(x)], cwd=CODE, env=ENV, stdout=f, stderr=subprocess.STDOUT, timeout=1200).returncode == 3
+                # 27/12/2026: o revisor do video do Top Space usava as chaves dos OUTROS canais (~180 pedidos): ele roda fora do robo.py,
+                # sem a trava. Video do Top Space = so as chaves do Top Space (config_usuario.chaves)
+                env = {**ENV, "TOPZERA_CANAL": "topspace"} if os.path.basename(os.path.dirname(x)) == "topspace" else ENV
+                grave |= subprocess.run([sys.executable, "-u", "revisor_final.py", os.path.dirname(x)], cwd=CODE, env=env, stdout=f, stderr=subprocess.STDOUT, timeout=1200).returncode == 3
             except Exception as e:
                 f.write(f"[ANOTADO] o revisor final nao rodou ({type(e).__name__})\n")
     return grave
