@@ -172,6 +172,13 @@ log("ffmpeg fixo:", sh(f"curl -sL https://github.com/BtbN/FFmpeg-Builds/releases
 os.environ["PATH"] = (f"{FER}/node-v{NODE_V}-linux-x64/bin:{FER}/ffmpeg-n{FFMPEG_V}-latest-linux64-gpl-{FFMPEG_V}/bin:"
                       + os.environ.get("PATH", ""))
 log("pip torch fixo:", sh(f"pip install -q torch=={TORCH_V} --index-url https://download.pytorch.org/whl/cpu 2>&1 | tail -1", 1800))
+# 28/12/2026 (Top Space, Voyager: "profundidade falhou" em TODAS as fotos no Kaggle): o Kaggle ja vem com o torchvision 0.26 (feito
+# para o torch 2.11); com o torch fixo 2.5.1 acima ele quebra ("operator torchvision::nms does not exist") e a IA de profundidade
+# (transformers) nao abre. O par 0.20.1 nao existe para o Python do Kaggle (testado). O GitHub funciona SEM torchvision, entao:
+# so onde ele esta INSTALADO e quebrado, sai (ninguem do motor usa torchvision). Onde funciona ou nao existe, nada muda.
+if sh("python -c \"import torchvision\" >/dev/null 2>&1; r=$?; pip show torchvision >/dev/null 2>&1 && [ $r -ne 0 ] && echo QUEBRADO", 300).strip() == "QUEBRADO":
+    log("torchvision quebrado (nao combina com o torch fixo), removido:", sh("pip uninstall -y torchvision 2>&1 | tail -1", 600),
+        "| profundidade abre:", sh("python -c \"from transformers import pipeline; print('sim')\" 2>&1 | tail -1", 600)[-120:])
 _out = sh("pip install -q " + " ".join(PINS) + " 2>&1 | tail -3", 1800)
 if "ERROR" in _out:   # uma versao nao existe para este Python: instala uma a uma e a ficha mostra a diferenca
     log("pip fixo com erro, instalando uma a uma:", _out[-300:])
